@@ -22,9 +22,12 @@ The first click occurs only after the full initial wait. Random mode draws that 
 
 ## Mouse actions and controls
 
-For each cycle, the app records the current pointer coordinates, moves 500 pixels to the right, returns to the recorded position, and performs one left click. The countdown displays the time remaining before the next cycle.
+Choose one mouse action before starting:
 
-Select **Stop** to cancel future clicks. If stopped during the movement sequence, the app attempts to restore the recorded pointer position and cancels that click. If there is not enough screen space to move 500 pixels to the right, the app warns you and stops. Select **Exit** to close the app.
+- **Move right 500 px:** the app records the current pointer position, moves right by 500 pixels, returns to the origin, and clicks once. If there is not enough room to move right by 500 pixels, it skips the movement and clicks once at the origin instead of stopping.
+- **Draw a circle:** enter a positive radius in pixels. The app traces a full circle around the recorded pointer position, returns to the origin, and clicks once. If the requested circle would cross the screen edge, its radius is automatically reduced to the largest one that fits. If no circle can fit, it clicks at the origin.
+
+The countdown shows the time remaining before the next cycle. Select **Stop** to cancel the current cycle and all future clicks. If stopped during either movement, the app attempts to restore the recorded pointer position and cancels that click. Select **Exit** to close the app.
 
 **Warning:** A click can activate the window or control under the pointer. Make sure the pointer is over a safe target before each interval elapses.
 
@@ -60,9 +63,12 @@ Building requires Windows PowerShell and the .NET Framework C# compiler (`csc.ex
 
 ## 鼠标操作与控制
 
-每个周期开始时，程序记录当前鼠标坐标，向右移动 500 像素，返回记录位置，然后执行一次鼠标左键点击。倒计时显示距离下一周期的剩余时间。
+启动前选择一种鼠标动作：
 
-点击“停止”可取消后续点击。如果在鼠标移动过程中停止，程序会尝试恢复记录的指针位置，并取消本次点击。如果屏幕右侧空间不足以移动 500 像素，程序会提示并停止。点击“退出”可关闭程序。
+- **右移 500 像素：** 程序记录当前鼠标位置，向右移动 500 像素，返回原点并点击一次。如果右侧空间不足 500 像素，则跳过移动，直接在原点点击一次，不会停止程序。
+- **画圈：** 输入大于 0 的半径（像素）。程序以记录的位置为圆心描画完整一圈，回到原点后点击一次。如果圆会超出屏幕边界，程序会自动缩小半径到可容纳的最大值；如果没有可用画圈空间，则在原点点击。
+
+倒计时显示距离下一周期的剩余时间。点击“停止”可取消当前周期及之后的点击。在任一移动过程中停止，程序会尝试恢复记录的鼠标位置，并取消本次点击。点击“退出”可关闭程序。
 
 **注意：** 点击可能会触发鼠标指针下方的窗口或控件。请确保指针位于安全的位置，再等待间隔结束。
 

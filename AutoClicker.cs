@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -26,6 +27,13 @@ namespace AutoClicker
         private readonly TextBox secondsBox;
         private readonly TextBox randomMinimumBox;
         private readonly TextBox randomMaximumBox;
+        private readonly TextBox circleRadiusBox;
+        private readonly Panel fixedSettingsPanel;
+        private readonly Panel randomSettingsPanel;
+        private readonly Panel circleSettingsPanel;
+        private readonly Label actionHintLabel;
+        private readonly RadioButton rightShiftActionButton;
+        private readonly RadioButton circleActionButton;
         private readonly Button startButton;
         private readonly Button stopButton;
         private readonly Button exitButton;
@@ -34,10 +42,12 @@ namespace AutoClicker
         private readonly System.Windows.Forms.Timer timer;
         private readonly Stopwatch stopwatch;
         private readonly Random random;
+
         private enum ClickPhase
         {
             Waiting,
             MovedRight,
+            CircleMoving,
             ReturnedToOrigin
         }
 
@@ -46,6 +56,10 @@ namespace AutoClicker
         private TimeSpan nextPhaseAt;
         private int randomMinimumSeconds;
         private int randomMaximumSeconds;
+        private int requestedCircleRadius;
+        private int actualCircleRadius;
+        private int circleSegments;
+        private int circleStep;
         private NativePoint clickOrigin;
         private ClickPhase clickPhase;
         private bool isRunning;
@@ -53,12 +67,16 @@ namespace AutoClicker
         public ClickerForm()
         {
             Text = "定时鼠标点击器";
-            ClientSize = new Size(520, 370);
+            ClientSize = new Size(660, 650);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("Microsoft YaHei UI", 9F);
+            BackColor = Color.FromArgb(10, 17, 27);
+            ForeColor = Color.FromArgb(231, 240, 248);
+            Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            UpdateStyles();
 
             Icon applicationIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             if (applicationIcon != null)
@@ -67,143 +85,128 @@ namespace AutoClicker
                 FormClosed += delegate { applicationIcon.Dispose(); };
             }
 
-            Label heading = new Label();
-            heading.Text = "按设定间隔点击当前鼠标指针所在位置";
-            heading.Location = new Point(24, 20);
-            heading.Size = new Size(472, 28);
-            heading.Font = new Font(Font, FontStyle.Bold);
+            Label heading = CreateLabel("鼠标自动化控制台", new Point(28, 22), new Size(604, 34),
+                20F, FontStyle.Bold, Color.FromArgb(241, 247, 252));
             Controls.Add(heading);
+            Controls.Add(CreateLabel("按计划执行鼠标动作 · 可随时停止", new Point(30, 60),
+                new Size(580, 22), 9F, FontStyle.Regular, Color.FromArgb(146, 169, 190)));
 
-            fixedModeButton = new RadioButton();
-            fixedModeButton.Appearance = Appearance.Button;
-            fixedModeButton.Text = "固定时间";
-            fixedModeButton.TextAlign = ContentAlignment.MiddleCenter;
-            fixedModeButton.Location = new Point(32, 54);
-            fixedModeButton.Size = new Size(220, 34);
+            Panel intervalCard = CreateCard(new Rectangle(24, 98, 612, 190));
+            Controls.Add(intervalCard);
+            intervalCard.Controls.Add(CreateLabel("点击间隔", new Point(20, 15), new Size(190, 24),
+                11F, FontStyle.Bold, Color.FromArgb(231, 240, 248)));
+            intervalCard.Controls.Add(CreateLabel("首次启动也会等待完整间隔", new Point(335, 17),
+                new Size(250, 20), 8.5F, FontStyle.Regular, Color.FromArgb(141, 164, 185),
+                ContentAlignment.MiddleRight));
+
+            fixedModeButton = CreateChoiceButton("固定时间", new Point(20, 48), new Size(276, 36));
             fixedModeButton.Checked = true;
             fixedModeButton.CheckedChanged += ModeButton_CheckedChanged;
-            Controls.Add(fixedModeButton);
-
-            randomModeButton = new RadioButton();
-            randomModeButton.Appearance = Appearance.Button;
-            randomModeButton.Text = "随机时间";
-            randomModeButton.TextAlign = ContentAlignment.MiddleCenter;
-            randomModeButton.Location = new Point(268, 54);
-            randomModeButton.Size = new Size(220, 34);
+            intervalCard.Controls.Add(fixedModeButton);
+            randomModeButton = CreateChoiceButton("随机时间", new Point(314, 48), new Size(276, 36));
             randomModeButton.CheckedChanged += ModeButton_CheckedChanged;
-            Controls.Add(randomModeButton);
+            intervalCard.Controls.Add(randomModeButton);
 
-            Label intervalLabel = new Label();
-            intervalLabel.Text = "固定间隔：";
-            intervalLabel.Location = new Point(32, 105);
-            intervalLabel.Size = new Size(82, 24);
-            intervalLabel.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(intervalLabel);
+            fixedSettingsPanel = CreateSettingsPanel("fixedSettingsPanel", new Point(20, 96));
+            intervalCard.Controls.Add(fixedSettingsPanel);
+            fixedSettingsPanel.Controls.Add(CreateLabel("分钟", new Point(0, 3), new Size(64, 20),
+                8.5F, FontStyle.Regular, Color.FromArgb(150, 172, 192)));
+            minutesBox = CreateInput("1", new Point(0, 27), new Size(112, 34));
+            minutesBox.Name = "fixedMinutesBox";
+            minutesBox.AccessibleName = "固定间隔分钟";
+            fixedSettingsPanel.Controls.Add(minutesBox);
+            fixedSettingsPanel.Controls.Add(CreateLabel("秒", new Point(143, 3), new Size(64, 20),
+                8.5F, FontStyle.Regular, Color.FromArgb(150, 172, 192)));
+            secondsBox = CreateInput("0", new Point(143, 27), new Size(112, 34));
+            secondsBox.Name = "fixedSecondsBox";
+            secondsBox.AccessibleName = "固定间隔秒数";
+            fixedSettingsPanel.Controls.Add(secondsBox);
+            fixedSettingsPanel.Controls.Add(CreateLabel("秒数范围 0–59", new Point(286, 33),
+                new Size(210, 22), 8.5F, FontStyle.Regular, Color.FromArgb(125, 151, 174)));
 
-            minutesBox = new TextBox();
-            minutesBox.Text = "1";
-            minutesBox.Location = new Point(120, 101);
-            minutesBox.Size = new Size(75, 25);
-            minutesBox.TextAlign = HorizontalAlignment.Right;
-            Controls.Add(minutesBox);
+            randomSettingsPanel = CreateSettingsPanel("randomSettingsPanel", new Point(20, 96));
+            randomSettingsPanel.Visible = false;
+            intervalCard.Controls.Add(randomSettingsPanel);
+            randomSettingsPanel.Controls.Add(CreateLabel("最短等待（秒）", new Point(0, 3), new Size(120, 20),
+                8.5F, FontStyle.Regular, Color.FromArgb(150, 172, 192)));
+            randomMinimumBox = CreateInput("0", new Point(0, 27), new Size(112, 34));
+            randomMinimumBox.Name = "randomMinimumBox";
+            randomMinimumBox.AccessibleName = "随机间隔最小秒数";
+            randomSettingsPanel.Controls.Add(randomMinimumBox);
+            randomSettingsPanel.Controls.Add(CreateLabel("最长等待（秒）", new Point(143, 3), new Size(120, 20),
+                8.5F, FontStyle.Regular, Color.FromArgb(150, 172, 192)));
+            randomMaximumBox = CreateInput("0", new Point(143, 27), new Size(112, 34));
+            randomMaximumBox.Name = "randomMaximumBox";
+            randomMaximumBox.AccessibleName = "随机间隔最大秒数";
+            randomSettingsPanel.Controls.Add(randomMaximumBox);
+            randomSettingsPanel.Controls.Add(CreateLabel("1–1799 秒，含端点", new Point(286, 33),
+                new Size(220, 22), 8.5F, FontStyle.Regular, Color.FromArgb(125, 151, 174)));
 
-            Label minutesUnitLabel = new Label();
-            minutesUnitLabel.Text = "分";
-            minutesUnitLabel.Location = new Point(199, 105);
-            minutesUnitLabel.Size = new Size(24, 24);
-            minutesUnitLabel.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(minutesUnitLabel);
+            Panel actionCard = CreateCard(new Rectangle(24, 302, 612, 166));
+            Controls.Add(actionCard);
+            actionCard.Controls.Add(CreateLabel("鼠标动作", new Point(20, 15), new Size(190, 24),
+                11F, FontStyle.Bold, Color.FromArgb(231, 240, 248)));
+            actionCard.Controls.Add(CreateLabel("每个间隔周期选择一种动作", new Point(340, 17),
+                new Size(245, 20), 8.5F, FontStyle.Regular, Color.FromArgb(141, 164, 185),
+                ContentAlignment.MiddleRight));
 
-            secondsBox = new TextBox();
-            secondsBox.Text = "0";
-            secondsBox.Location = new Point(247, 101);
-            secondsBox.Size = new Size(75, 25);
-            secondsBox.TextAlign = HorizontalAlignment.Right;
-            Controls.Add(secondsBox);
+            rightShiftActionButton = CreateChoiceButton("右移 500 像素", new Point(20, 48),
+                new Size(276, 42));
+            rightShiftActionButton.Checked = true;
+            rightShiftActionButton.CheckedChanged += ActionButton_CheckedChanged;
+            actionCard.Controls.Add(rightShiftActionButton);
+            circleActionButton = CreateChoiceButton("画圈并点击", new Point(314, 48),
+                new Size(276, 42));
+            circleActionButton.CheckedChanged += ActionButton_CheckedChanged;
+            actionCard.Controls.Add(circleActionButton);
 
-            Label secondsUnitLabel = new Label();
-            secondsUnitLabel.Text = "秒";
-            secondsUnitLabel.Location = new Point(326, 105);
-            secondsUnitLabel.Size = new Size(24, 24);
-            secondsUnitLabel.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(secondsUnitLabel);
+            actionHintLabel = CreateLabel("空间不足 500 像素时，将在原点直接点击。",
+                new Point(20, 112), new Size(570, 26), 8.5F, FontStyle.Regular,
+                Color.FromArgb(154, 179, 197));
+            actionCard.Controls.Add(actionHintLabel);
 
-            Label randomRangeLabel = new Label();
-            randomRangeLabel.Text = "随机范围（秒）：";
-            randomRangeLabel.Location = new Point(32, 148);
-            randomRangeLabel.Size = new Size(102, 24);
-            randomRangeLabel.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(randomRangeLabel);
+            circleSettingsPanel = CreateSettingsPanel("circleSettingsPanel", new Point(20, 103));
+            circleSettingsPanel.Size = new Size(570, 48);
+            actionCard.Controls.Add(circleSettingsPanel);
+            circleSettingsPanel.Controls.Add(CreateLabel("圆圈半径", new Point(0, 9), new Size(85, 24),
+                8.5F, FontStyle.Regular, Color.FromArgb(150, 172, 192)));
+            circleRadiusBox = CreateInput("100", new Point(91, 4), new Size(112, 34));
+            circleRadiusBox.Name = "circleRadiusBox";
+            circleRadiusBox.AccessibleName = "圆圈半径像素";
+            circleSettingsPanel.Controls.Add(circleRadiusBox);
+            circleSettingsPanel.Controls.Add(CreateLabel("像素", new Point(211, 9), new Size(45, 24),
+                8.5F, FontStyle.Regular, Color.FromArgb(150, 172, 192)));
+            circleSettingsPanel.Controls.Add(CreateLabel("贴近屏幕边缘时自动缩小半径", new Point(286, 9),
+                new Size(270, 24), 8.5F, FontStyle.Regular, Color.FromArgb(125, 151, 174)));
 
-            randomMinimumBox = new TextBox();
-            randomMinimumBox.Text = "0";
-            randomMinimumBox.Location = new Point(140, 144);
-            randomMinimumBox.Size = new Size(75, 25);
-            randomMinimumBox.TextAlign = HorizontalAlignment.Right;
-            Controls.Add(randomMinimumBox);
+            Panel statusCard = CreateCard(new Rectangle(24, 482, 612, 114));
+            Controls.Add(statusCard);
+            statusCard.Controls.Add(CreateLabel("运行状态", new Point(20, 15), new Size(160, 22),
+                9.5F, FontStyle.Bold, Color.FromArgb(177, 198, 215)));
+            statusLabel = CreateLabel("●  已停止", new Point(20, 43), new Size(270, 23),
+                10F, FontStyle.Bold, Color.FromArgb(137, 161, 181));
+            statusCard.Controls.Add(statusLabel);
+            countdownLabel = CreateLabel("准备就绪 · 启动后等待完整间隔", new Point(20, 70),
+                new Size(292, 22), 8.5F, FontStyle.Regular, Color.FromArgb(153, 175, 194));
+            statusCard.Controls.Add(countdownLabel);
 
-            Label rangeSeparatorLabel = new Label();
-            rangeSeparatorLabel.Text = "至";
-            rangeSeparatorLabel.Location = new Point(222, 148);
-            rangeSeparatorLabel.Size = new Size(24, 24);
-            rangeSeparatorLabel.TextAlign = ContentAlignment.MiddleCenter;
-            Controls.Add(rangeSeparatorLabel);
-
-            randomMaximumBox = new TextBox();
-            randomMaximumBox.Text = "0";
-            randomMaximumBox.Location = new Point(253, 144);
-            randomMaximumBox.Size = new Size(75, 25);
-            randomMaximumBox.TextAlign = HorizontalAlignment.Right;
-            Controls.Add(randomMaximumBox);
-
-            Label randomRangeHint = new Label();
-            randomRangeHint.Text = "秒（1–1799）";
-            randomRangeHint.Location = new Point(335, 148);
-            randomRangeHint.Size = new Size(120, 24);
-            randomRangeHint.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(randomRangeHint);
-
-            startButton = new Button();
-            startButton.Text = "开始";
-            startButton.Location = new Point(155, 190);
-            startButton.Size = new Size(90, 30);
+            startButton = CreateActionButton("开始运行", new Point(328, 39), new Size(92, 42),
+                Color.FromArgb(15, 126, 139), Color.FromArgb(21, 156, 169));
             startButton.Click += StartButton_Click;
-            Controls.Add(startButton);
-
-            stopButton = new Button();
-            stopButton.Text = "停止";
-            stopButton.Location = new Point(255, 190);
-            stopButton.Size = new Size(90, 30);
+            statusCard.Controls.Add(startButton);
+            stopButton = CreateActionButton("停止", new Point(428, 39), new Size(78, 42),
+                Color.FromArgb(38, 53, 70), Color.FromArgb(54, 72, 92));
             stopButton.Enabled = false;
             stopButton.Click += StopButton_Click;
-            Controls.Add(stopButton);
-
-            exitButton = new Button();
-            exitButton.Text = "退出";
-            exitButton.Location = new Point(355, 190);
-            exitButton.Size = new Size(90, 30);
+            statusCard.Controls.Add(stopButton);
+            exitButton = CreateActionButton("退出", new Point(514, 39), new Size(78, 42),
+                Color.FromArgb(22, 33, 47), Color.FromArgb(38, 53, 70));
             exitButton.Click += ExitButton_Click;
-            Controls.Add(exitButton);
+            statusCard.Controls.Add(exitButton);
 
-            statusLabel = new Label();
-            statusLabel.Text = "状态：已停止";
-            statusLabel.Location = new Point(32, 240);
-            statusLabel.Size = new Size(456, 24);
-            statusLabel.ForeColor = Color.DimGray;
-            Controls.Add(statusLabel);
-
-            countdownLabel = new Label();
-            countdownLabel.Text = "启动后等待完整间隔，不会立即点击。";
-            countdownLabel.Location = new Point(32, 269);
-            countdownLabel.Size = new Size(456, 24);
-            Controls.Add(countdownLabel);
-
-            Label warningLabel = new Label();
-            warningLabel.Text = "每次先记录坐标，右移 500 像素，再回到原位左键点击。右侧空间不足 500 像素时会提示并停止。点击可能触发目标控件。";
-            warningLabel.Location = new Point(32, 309);
-            warningLabel.Size = new Size(456, 48);
-            warningLabel.ForeColor = Color.DarkGoldenrod;
-            Controls.Add(warningLabel);
+            Controls.Add(CreateLabel("提示：鼠标所在位置下方的窗口或控件可能被点击触发。",
+                new Point(28, 610), new Size(604, 22), 8F, FontStyle.Regular,
+                Color.FromArgb(151, 166, 178)));
 
             AcceptButton = startButton;
             CancelButton = exitButton;
@@ -214,6 +217,132 @@ namespace AutoClicker
             timer.Tick += Timer_Tick;
             FormClosing += ClickerForm_FormClosing;
             UpdateModeControls();
+            RefreshChoiceButtons();
+        }
+
+        private Panel CreateCard(Rectangle bounds)
+        {
+            SurfaceCard card = new SurfaceCard();
+            card.Location = bounds.Location;
+            card.Size = bounds.Size;
+            card.BackColor = Color.FromArgb(18, 28, 41);
+            card.ForeColor = ForeColor;
+            card.Font = Font;
+            return card;
+        }
+
+        private Panel CreateSettingsPanel(string name, Point location)
+        {
+            Panel panel = new Panel();
+            panel.Name = name;
+            panel.BackColor = Color.Transparent;
+            panel.Location = location;
+            panel.Size = new Size(570, 72);
+            panel.Font = Font;
+            return panel;
+        }
+
+        private Label CreateLabel(string text, Point location, Size size, float fontSize,
+            FontStyle fontStyle, Color color)
+        {
+            return CreateLabel(text, location, size, fontSize, fontStyle, color,
+                ContentAlignment.MiddleLeft);
+        }
+
+        private Label CreateLabel(string text, Point location, Size size, float fontSize,
+            FontStyle fontStyle, Color color, ContentAlignment alignment)
+        {
+            Label label = new Label();
+            label.Text = text;
+            label.Location = location;
+            label.Size = size;
+            label.Font = new Font(Font.FontFamily, fontSize, fontStyle);
+            label.ForeColor = color;
+            label.BackColor = Color.Transparent;
+            label.TextAlign = alignment;
+            label.UseMnemonic = false;
+            return label;
+        }
+
+        private TextBox CreateInput(string text, Point location, Size size)
+        {
+            TextBox input = new TextBox();
+            input.Text = text;
+            input.Location = location;
+            input.Size = size;
+            input.Font = new Font(Font.FontFamily, 11F, FontStyle.Regular);
+            input.TextAlign = HorizontalAlignment.Left;
+            input.BorderStyle = BorderStyle.FixedSingle;
+            input.BackColor = Color.FromArgb(10, 18, 29);
+            input.ForeColor = Color.FromArgb(236, 244, 250);
+            return input;
+        }
+
+        private RadioButton CreateChoiceButton(string text, Point location, Size size)
+        {
+            RadioButton button = new RadioButton();
+            button.Text = text;
+            button.Location = location;
+            button.Size = size;
+            button.Appearance = Appearance.Button;
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(28, 47, 64);
+            button.FlatAppearance.MouseDownBackColor = Color.FromArgb(26, 70, 83);
+            button.FlatAppearance.CheckedBackColor = Color.FromArgb(25, 55, 69);
+            button.TextAlign = ContentAlignment.MiddleCenter;
+            button.Font = new Font(Font.FontFamily, 9.5F, FontStyle.Bold);
+            button.BackColor = Color.FromArgb(21, 33, 47);
+            button.ForeColor = Color.FromArgb(171, 191, 208);
+            button.UseVisualStyleBackColor = false;
+            return button;
+        }
+
+        private Button CreateActionButton(string text, Point location, Size size,
+            Color backColor, Color hoverColor)
+        {
+            Button button = new Button();
+            button.Text = text;
+            button.Location = location;
+            button.Size = size;
+            button.Font = new Font(Font.FontFamily, 9F, FontStyle.Bold);
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.BorderColor = Color.FromArgb(59, 82, 103);
+            button.FlatAppearance.MouseOverBackColor = hoverColor;
+            button.BackColor = backColor;
+            button.ForeColor = Color.FromArgb(242, 248, 252);
+            button.UseVisualStyleBackColor = false;
+            return button;
+        }
+
+        private void RefreshChoiceButtons()
+        {
+            StyleChoiceButton(fixedModeButton);
+            StyleChoiceButton(randomModeButton);
+            StyleChoiceButton(rightShiftActionButton);
+            StyleChoiceButton(circleActionButton);
+        }
+
+        private static void StyleChoiceButton(RadioButton button)
+        {
+            if (button == null)
+            {
+                return;
+            }
+
+            if (button.Checked)
+            {
+                button.BackColor = Color.FromArgb(25, 55, 69);
+                button.ForeColor = Color.FromArgb(109, 232, 224);
+                button.FlatAppearance.BorderColor = Color.FromArgb(58, 181, 190);
+            }
+            else
+            {
+                button.BackColor = Color.FromArgb(21, 33, 47);
+                button.ForeColor = Color.FromArgb(171, 191, 208);
+                button.FlatAppearance.BorderColor = Color.FromArgb(45, 63, 81);
+            }
         }
 
         private void StartButton_Click(object sender, EventArgs e)
@@ -221,6 +350,19 @@ namespace AutoClicker
             try
             {
                 interval = SelectInitialInterval();
+                if (circleActionButton.Checked)
+                {
+                    try
+                    {
+                        requestedCircleRadius = ParseCircleRadius(circleRadiusBox.Text);
+                    }
+                    catch (ArgumentException)
+                    {
+                        circleRadiusBox.Focus();
+                        circleRadiusBox.SelectAll();
+                        throw;
+                    }
+                }
             }
             catch (ArgumentException ex)
             {
@@ -233,15 +375,14 @@ namespace AutoClicker
             stopwatch.Start();
             nextClickAt = interval;
             clickPhase = ClickPhase.Waiting;
+            actualCircleRadius = 0;
             isRunning = true;
-            startButton.Enabled = false;
-            stopButton.Enabled = true;
             UpdateModeControls();
-            timer.Interval = 25;
+            timer.Interval = 10;
             timer.Start();
 
-            statusLabel.Text = "状态：运行中";
-            statusLabel.ForeColor = Color.ForestGreen;
+            statusLabel.Text = "●  运行中 · 正在等待";
+            statusLabel.ForeColor = Color.FromArgb(98, 222, 206);
             UpdateCountdown();
         }
 
@@ -390,7 +531,7 @@ namespace AutoClicker
         {
             interval = SelectNextInterval();
             nextClickAt = stopwatch.Elapsed + interval;
-            statusLabel.Text = "状态：运行中";
+            statusLabel.Text = "●  运行中 · 等待下一周期";
             UpdateCountdown();
         }
 
@@ -399,6 +540,16 @@ namespace AutoClicker
             if (!isRunning)
             {
                 UpdateModeControls();
+                RefreshChoiceButtons();
+            }
+        }
+
+        private void ActionButton_CheckedChanged(object sender, EventArgs e)
+        {
+            if (!isRunning)
+            {
+                UpdateModeControls();
+                RefreshChoiceButtons();
             }
         }
 
@@ -406,12 +557,20 @@ namespace AutoClicker
         {
             bool canEdit = !isRunning;
             bool fixedMode = fixedModeButton.Checked;
+            bool circleMode = circleActionButton.Checked;
             fixedModeButton.Enabled = canEdit;
             randomModeButton.Enabled = canEdit;
-            minutesBox.Enabled = canEdit && fixedMode;
-            secondsBox.Enabled = canEdit && fixedMode;
-            randomMinimumBox.Enabled = canEdit && !fixedMode;
-            randomMaximumBox.Enabled = canEdit && !fixedMode;
+            fixedSettingsPanel.Visible = fixedMode;
+            randomSettingsPanel.Visible = !fixedMode;
+            minutesBox.Enabled = canEdit;
+            secondsBox.Enabled = canEdit;
+            randomMinimumBox.Enabled = canEdit;
+            randomMaximumBox.Enabled = canEdit;
+            rightShiftActionButton.Enabled = canEdit;
+            circleActionButton.Enabled = canEdit;
+            circleSettingsPanel.Visible = circleMode;
+            actionHintLabel.Visible = !circleMode;
+            circleRadiusBox.Enabled = canEdit && circleMode;
             startButton.Enabled = canEdit;
             stopButton.Enabled = isRunning;
         }
@@ -457,22 +616,36 @@ namespace AutoClicker
                     return;
                 }
 
+                if (clickPhase == ClickPhase.CircleMoving)
+                {
+                    if (circleStep < circleSegments)
+                    {
+                        circleStep++;
+                        MoveToCirclePoint(circleStep);
+                        nextPhaseAt = stopwatch.Elapsed + TimeSpan.FromMilliseconds(5);
+                        return;
+                    }
+
+                    SetCursorPosition(clickOrigin.X, clickOrigin.Y);
+                    clickPhase = ClickPhase.ReturnedToOrigin;
+                    nextPhaseAt = stopwatch.Elapsed + TimeSpan.FromMilliseconds(100);
+                    statusLabel.Text = "●  运行中 · 已返回圆心，准备点击";
+                    return;
+                }
+
                 if (clickPhase == ClickPhase.MovedRight)
                 {
                     SetCursorPosition(clickOrigin.X, clickOrigin.Y);
                     clickPhase = ClickPhase.ReturnedToOrigin;
                     nextPhaseAt = stopwatch.Elapsed + TimeSpan.FromMilliseconds(150);
-                    statusLabel.Text = "状态：运行中（已返回记录位置）";
-                    countdownLabel.Text = "动作顺序：记录坐标 → 右移 500 像素 → 返回原位 → 左键点击";
+                    statusLabel.Text = "●  运行中 · 已返回原点，准备点击";
                     return;
                 }
 
                 if (clickPhase == ClickPhase.ReturnedToOrigin)
                 {
-                    mouse_event(MouseEventLeftDown, 0, 0, 0, UIntPtr.Zero);
-                    mouse_event(MouseEventLeftUp, 0, 0, 0, UIntPtr.Zero);
-                    clickPhase = ClickPhase.Waiting;
-                    ScheduleNextClick();
+                    PerformLeftClick();
+                    CompleteCycle();
                     return;
                 }
 
@@ -498,25 +671,145 @@ namespace AutoClicker
                 throw new InvalidOperationException("无法读取当前鼠标位置。");
             }
 
-            Rectangle bounds = SystemInformation.VirtualScreen;
-            long targetX = (long)clickOrigin.X + 500;
-            if (targetX < bounds.Left || targetX >= bounds.Right)
+            if (circleActionButton.Checked)
             {
-                throw new InvalidOperationException("当前指针右侧空间不足 500 像素。请将指针移到更靠左的位置后重新开始。");
+                BeginCircleSequence();
+                return;
+            }
+
+            Point rightShiftTarget;
+            if (!TryGetRightShiftTarget(clickOrigin.X, clickOrigin.Y,
+                    SystemInformation.VirtualScreen, out rightShiftTarget))
+            {
+                PerformLeftClick();
+                CompleteCycle();
+                statusLabel.Text = "●  运行中 · 右侧空间不足，已原地点击";
+                return;
             }
 
             clickPhase = ClickPhase.MovedRight;
-            SetCursorPosition((int)targetX, clickOrigin.Y);
+            SetCursorPosition(rightShiftTarget.X, rightShiftTarget.Y);
 
             NativePoint moved;
-            if (!GetCursorPos(out moved) || moved.X != targetX || moved.Y != clickOrigin.Y)
+            if (!GetCursorPos(out moved) ||
+                moved.X != rightShiftTarget.X || moved.Y != rightShiftTarget.Y)
             {
                 throw new InvalidOperationException("鼠标未能准确向右移动 500 像素。");
             }
 
             nextPhaseAt = stopwatch.Elapsed + TimeSpan.FromMilliseconds(250);
-            statusLabel.Text = "状态：运行中（已右移 500 像素）";
-            countdownLabel.Text = "动作顺序：记录坐标 → 右移 500 像素 → 返回原位 → 左键点击";
+            statusLabel.Text = "●  运行中 · 已右移 500 px";
+        }
+
+        private void BeginCircleSequence()
+        {
+            actualCircleRadius = FitCircleRadius(requestedCircleRadius,
+                clickOrigin.X, clickOrigin.Y, SystemInformation.VirtualScreen);
+
+            if (actualCircleRadius == 0)
+            {
+                PerformLeftClick();
+                CompleteCycle();
+                statusLabel.Text = "●  运行中 · 无可用圆周空间，已原地点击";
+                return;
+            }
+
+            circleSegments = Math.Max(48, Math.Min(2048,
+                (int)Math.Ceiling((2.0 * Math.PI * actualCircleRadius) / 8.0)));
+            circleStep = 0;
+            clickPhase = ClickPhase.CircleMoving;
+            MoveToCirclePoint(0);
+            nextPhaseAt = stopwatch.Elapsed + TimeSpan.FromMilliseconds(5);
+            statusLabel.Text = actualCircleRadius < requestedCircleRadius
+                ? "●  运行中 · 画圈半径已适配至 " + actualCircleRadius + " px"
+                : "●  运行中 · 正在画圈 " + actualCircleRadius + " px";
+        }
+
+        internal static bool TryGetRightShiftTarget(int x, int y, Rectangle bounds, out Point target)
+        {
+            if (bounds.Width <= 0 || bounds.Height <= 0 || !bounds.Contains(x, y))
+            {
+                throw new ArgumentOutOfRangeException("bounds",
+                    "The pointer origin must be inside the virtual screen.");
+            }
+
+            long targetX = (long)x + 500;
+            if (targetX >= bounds.Right)
+            {
+                target = new Point(x, y);
+                return false;
+            }
+
+            target = new Point((int)targetX, y);
+            return true;
+        }
+
+        internal static int FitCircleRadius(int requestedRadius, int x, int y, Rectangle bounds)
+        {
+            if (requestedRadius <= 0)
+            {
+                throw new ArgumentOutOfRangeException("requestedRadius",
+                    "Circle radius must be greater than zero.");
+            }
+            if (bounds.Width <= 0 || bounds.Height <= 0 || !bounds.Contains(x, y))
+            {
+                throw new ArgumentOutOfRangeException("bounds",
+                    "The pointer origin must be inside the virtual screen.");
+            }
+
+            int availableRadius = Math.Min(
+                Math.Min(x - bounds.Left, bounds.Right - 1 - x),
+                Math.Min(y - bounds.Top, bounds.Bottom - 1 - y));
+            return Math.Min(requestedRadius, Math.Max(0, availableRadius));
+        }
+
+        internal static int ParseCircleRadius(string value)
+        {
+            int radius;
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.CurrentCulture, out radius) ||
+                radius <= 0)
+            {
+                throw new ArgumentException("画圈半径必须是大于 0 的整数像素。");
+            }
+
+            return radius;
+        }
+
+        internal static Point CalculateCirclePoint(int originX, int originY, int radius,
+            int step, int segments)
+        {
+            if (radius <= 0)
+            {
+                throw new ArgumentOutOfRangeException("radius");
+            }
+            if (segments <= 0 || step < 0 || step > segments)
+            {
+                throw new ArgumentOutOfRangeException("step");
+            }
+
+            double angle = (2.0 * Math.PI * step) / segments;
+            return new Point(
+                originX + (int)Math.Round(radius * Math.Cos(angle)),
+                originY + (int)Math.Round(radius * Math.Sin(angle)));
+        }
+
+        private void MoveToCirclePoint(int step)
+        {
+            Point point = CalculateCirclePoint(clickOrigin.X, clickOrigin.Y,
+                actualCircleRadius, step, circleSegments);
+            SetCursorPosition(point.X, point.Y);
+        }
+
+        private void PerformLeftClick()
+        {
+            mouse_event(MouseEventLeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(MouseEventLeftUp, 0, 0, 0, UIntPtr.Zero);
+        }
+
+        private void CompleteCycle()
+        {
+            clickPhase = ClickPhase.Waiting;
+            ScheduleNextClick();
         }
 
         private void UpdateCountdown()
@@ -532,20 +825,25 @@ namespace AutoClicker
             long minutes = (totalSeconds / 60) % 60;
             long seconds = totalSeconds % 60;
 
-            countdownLabel.Text = "距离下一次点击：" +
-                                 hours.ToString("00") + ":" +
-                                 minutes.ToString("00") + ":" +
-                                 seconds.ToString("00") +
-                                 (randomModeButton.Checked
-                                     ? "（随机间隔 " + interval.TotalSeconds.ToString("0") + " 秒）"
-                                     : string.Empty);
+            string intervalDescription = randomModeButton.Checked
+                ? " · 随机 " + interval.TotalSeconds.ToString("0") + "s"
+                : string.Empty;
+            string circleDescription = circleActionButton.Checked && actualCircleRadius > 0
+                ? " · 圈 " + actualCircleRadius + "px"
+                : string.Empty;
+            countdownLabel.Text = "下次 " +
+                                  hours.ToString("00") + ":" +
+                                  minutes.ToString("00") + ":" +
+                                  seconds.ToString("00") +
+                                  intervalDescription + circleDescription;
         }
 
         private InvalidOperationException StopClicking()
         {
             timer.Stop();
             InvalidOperationException restoreError = null;
-            if (isRunning && clickPhase == ClickPhase.MovedRight)
+            if (isRunning && (clickPhase == ClickPhase.MovedRight ||
+                              clickPhase == ClickPhase.CircleMoving))
             {
                 try
                 {
@@ -561,9 +859,9 @@ namespace AutoClicker
             stopwatch.Stop();
             isRunning = false;
             UpdateModeControls();
-            statusLabel.Text = "状态：已停止";
-            statusLabel.ForeColor = Color.DimGray;
-            countdownLabel.Text = "启动后等待完整间隔，不会立即点击。";
+            statusLabel.Text = "●  已停止";
+            statusLabel.ForeColor = Color.FromArgb(137, 161, 181);
+            countdownLabel.Text = "准备就绪 · 启动后等待完整间隔";
             return restoreError;
         }
 
@@ -582,6 +880,40 @@ namespace AutoClicker
             if (!SetCursorPos(x, y))
             {
                 throw new InvalidOperationException("无法移动鼠标指针。");
+            }
+        }
+
+        private sealed class SurfaceCard : Panel
+        {
+            public SurfaceCard()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                         ControlStyles.OptimizedDoubleBuffer, true);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle border = new Rectangle(0, 0, Width - 1, Height - 1);
+                using (Pen pen = new Pen(Color.FromArgb(42, 59, 77), 1F))
+                using (GraphicsPath path = CreateRoundedRectangle(border, 12))
+                {
+                    e.Graphics.DrawPath(pen, path);
+                }
+            }
+
+            private static GraphicsPath CreateRoundedRectangle(Rectangle rectangle, int radius)
+            {
+                int diameter = radius * 2;
+                GraphicsPath path = new GraphicsPath();
+                path.AddArc(rectangle.X, rectangle.Y, diameter, diameter, 180, 90);
+                path.AddArc(rectangle.Right - diameter, rectangle.Y, diameter, diameter, 270, 90);
+                path.AddArc(rectangle.Right - diameter, rectangle.Bottom - diameter,
+                    diameter, diameter, 0, 90);
+                path.AddArc(rectangle.X, rectangle.Bottom - diameter, diameter, diameter, 90, 90);
+                path.CloseFigure();
+                return path;
             }
         }
 
