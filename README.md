@@ -6,8 +6,6 @@ A Windows desktop utility that moves the mouse pointer and clicks at a configure
 
 Download [`AutoClicker.exe`](./AutoClicker.exe) and run it on Windows with .NET Framework 4.0 or later.
 
-**Version note:** The prebuilt executable currently in this repository predates random-time mode. This README describes the latest application behavior; the updated executable and source/build files are not included in this README-only update.
-
 ## Choose an interval mode
 
 The app has two mutually exclusive modes. Fixed-time mode is selected by default.
@@ -32,9 +30,9 @@ Select **Stop** to cancel future clicks. If stopped during the movement sequence
 
 ## Build from source
 
-The source project must contain `AutoClicker.cs`, `build.bat`, and `CreateIcon.ps1`. On Windows, run `build.bat` from that project folder. The script generates `AutoClicker.ico` and compiles `AutoClicker.exe`.
+The repository includes `AutoClicker.cs`, `build.bat`, `CreateIcon.ps1`, and the generated `AutoClicker.ico`. On Windows, run `build.bat` from the repository folder to regenerate the icon and compile `AutoClicker.exe`.
 
-Building requires Windows PowerShell and the .NET Framework C# compiler (`csc.exe`). The source files and build script are not currently included in this repository.
+Building requires Windows PowerShell and the .NET Framework C# compiler (`csc.exe`).
 
 ---
 
@@ -45,8 +43,6 @@ Building requires Windows PowerShell and the .NET Framework C# compiler (`csc.ex
 ## 下载与系统要求
 
 下载 [`AutoClicker.exe`](./AutoClicker.exe)，并在安装了 .NET Framework 4.0 或更高版本的 Windows 上运行。
-
-**版本说明：** 本仓库当前提供的预编译程序早于随机时间模式。本文档描述的是最新程序行为；本次仅更新 README，未包含更新后的 EXE、源码和构建文件。
 
 ## 选择间隔模式
 
@@ -72,6 +68,6 @@ Building requires Windows PowerShell and the .NET Framework C# compiler (`csc.ex
 
 ## 从源码构建
 
-源码项目目录需要包含 `AutoClicker.cs`、`build.bat` 和 `CreateIcon.ps1`。在 Windows 上进入该目录并运行 `build.bat`，脚本会生成 `AutoClicker.ico` 并编译得到 `AutoClicker.exe`。
+仓库包含 `AutoClicker.cs`、`build.bat`、`CreateIcon.ps1` 和生成的 `AutoClicker.ico`。在 Windows 上进入仓库目录并运行 `build.bat`，即可重新生成图标并编译 `AutoClicker.exe`。
 
-构建需要 Windows PowerShell 和 .NET Framework C# 编译器（`csc.exe`）。目前本仓库未包含源码和构建脚本。
+构建需要 Windows PowerShell 和 .NET Framework C# 编译器（`csc.exe`）。
